@@ -1196,8 +1196,11 @@ function pintarToma(){
       <button class="btn-mini" id="c-volver">← Tomas</button>
       <span class="mini-dato">${quienCuenta?"cuenta "+esc(quienCuenta):""}</span>
       ${t.estado==="abierta"?`<button class="btn-mini destacado" id="c-cerrar">Cerrar toma</button>`
-        :`<button class="btn-mini destacado" id="c-difs">Ver diferencias</button>`}
+        :`<button class="btn-mini destacado" id="c-difs">Ver diferencias</button>
+          <button class="btn-mini" id="c-reabrir">Reabrir</button>`}
     </div>
+    ${t.reabierta?`<div class="mini-dato" style="margin:6px 0 2px;color:#b45309">
+      Reabierta el ${fechaCorta(t.reabierta)}${t.reabrio?` por ${esc(t.reabrio)}`:""}</div>`:""}
     ${t.estado==="abierta"?`
     <div class="prog"><div class="barra" style="width:${(t.articulos||[]).length?ls.length/(t.articulos||[]).length*100:0}%"></div></div>
     <div class="mini-dato" style="margin:6px 0 10px">Faltan ${faltan} por contar</div>
@@ -1216,6 +1219,7 @@ function pintarToma(){
   $("#c-volver").onclick=()=>{ tomaActiva=null; pintarConteo(); };
   if($("#c-cerrar")) $("#c-cerrar").onclick=()=>cerrarToma(t);
   if($("#c-difs")) $("#c-difs").onclick=()=>verDiferencias(t);
+  if($("#c-reabrir")) $("#c-reabrir").onclick=()=>reabrirToma(t);
   if($("#c-scan")) $("#c-scan").onclick=()=>escanear(x=>{ $("#c-q").value=x; buscarParaContar(t); });
   if($("#c-q")){ let t2; $("#c-q").addEventListener("input",()=>{clearTimeout(t2);t2=setTimeout(()=>buscarParaContar(t),120)}); }
   let vista="hechos";
@@ -1332,6 +1336,25 @@ async function cerrarToma(t){
     Object.assign(t,{estado:"cerrada",fin:hoyISO()});
     pintarToma(); aviso("Toma cerrada. Ya puedes ver las diferencias.","bien");
   }catch(e){ aviso("No se pudo cerrar."); }
+}
+
+/* Reabrir: aparecer mercancía después de cerrar es lo normal en un conteo —
+   una caja en la bodega, la misma pieza guardada en dos lados. Pide clave
+   porque cambia un resultado ya cerrado, y deja constancia de que se
+   reabrió para que el número no cambie en silencio.
+   La existencia congelada NO se vuelve a tomar: si se actualizara, la
+   comparación dejaría de ser contra el momento en que empezó el conteo.  */
+async function reabrirToma(t){
+  if(!esAdmin && !(await pedirClave())) return;
+  if(!confirm("Se va a reabrir la toma para seguir contando.\n\n"+
+              "Al volver a contar un artículo, escribe el TOTAL de piezas que hay, "+
+              "no solo las que acabas de encontrar.\n\n¿Reabrir?")) return;
+  const reg={estado:"abierta", reabierta:hoyISO(), reabrio:quienCuenta||""};
+  try{
+    await setDoc(doc(db,COL_CONTEOS,t.id),reg,{merge:true});
+    Object.assign(t,reg);
+    pintarToma(); aviso("Toma reabierta. Puedes seguir contando.","bien");
+  }catch(e){ aviso("No se pudo reabrir."); }
 }
 
 /* Diferencias: aquí sí aparece la existencia, y solo con contraseña.
