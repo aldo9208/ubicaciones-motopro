@@ -1111,20 +1111,22 @@ async function nuevaToma(){
       <option value="todo">Todo lo que tiene existencia</option>
       <option value="cat">Una categoría</option>
       <option value="zona">Un mueble del almacén</option>
+      <option value="falta">Lo que ninguna toma ha cubierto</option>
     </select>
     <div id="t-extra"></div>
     <div id="t-prev"></div>
     <div class="acciones"><button class="btn sec" data-cerrar>Cancelar</button>
       <button class="btn" id="t-ok" disabled>Crear toma</button></div>`);
-  let seleccion=[];
+  let seleccion=[], notaExtra="";
   const prev=()=>{
-    $("#t-prev").innerHTML=seleccion.length
+    $("#t-prev").innerHTML=(seleccion.length
       ? `<div class="aviso bien"><b>${seleccion.length} artículos</b> en la lista.</div>`
-      : `<div class="aviso">Nada seleccionado todavía.</div>`;
+      : `<div class="aviso">Nada seleccionado todavía.</div>`)
+      + (notaExtra?`<div class="mini-dato">${notaExtra}</div>`:"");
     $("#t-ok").disabled=!seleccion.length;
   };
   const modo=()=>{
-    const m=$("#t-modo").value; seleccion=[];
+    const m=$("#t-modo").value; seleccion=[]; notaExtra="";
     if(m==="archivo"){
       $("#t-extra").innerHTML=`<label class="lbl">Archivo con la columna Clave</label>
         <input type="file" id="t-file" accept=".xlsx,.xls,.csv">`;
@@ -1154,9 +1156,43 @@ async function nuevaToma(){
       $("#t-extra").innerHTML="";
       seleccion=ITEMS.filter(i=>(i.exist||0)>0).map(i=>i.clave); prev();
     } else if(m==="cat"){
+      /* "Sin categoría" tiene que estar: si no, esos artículos no se pueden
+         seleccionar por ningún modo y se quedan fuera del inventario.    */
+      const nSin=ITEMS.filter(i=>!(i.cat||"").trim()).length;
       $("#t-extra").innerHTML=`<label class="lbl">Categoría</label>
-        <select id="t-cat"><option value=""></option>${cats.map(c=>`<option>${esc(c)}</option>`).join("")}</select>`;
-      $("#t-cat").onchange=()=>{ seleccion=ITEMS.filter(i=>i.cat===$("#t-cat").value).map(i=>i.clave); prev(); };
+        <select id="t-cat"><option value=""></option>${cats.map(c=>`<option>${esc(c)}</option>`).join("")}
+        ${nSin?`<option value="__SIN__">— Sin categoría (${nSin}) —</option>`:""}</select>`;
+      $("#t-cat").onchange=()=>{
+        const v=$("#t-cat").value;
+        seleccion=ITEMS.filter(i=> v==="__SIN__" ? !(i.cat||"").trim() : i.cat===v).map(i=>i.clave);
+        prev();
+      };
+    } else if(m==="falta"){
+      /* El cierre de un inventario hecho por partes: junta las claves de
+         todas las tomas desde una fecha y arma una con lo que quedó fuera.
+         Sin esto, lo que no se cuenta no se nota — nadie extraña un
+         artículo que nunca estuvo en ninguna lista.                      */
+      const hoy=new Date(), ini=new Date(hoy.getFullYear(),hoy.getMonth(),1);
+      $("#t-extra").innerHTML=`<label class="lbl">Tomar en cuenta las tomas desde</label>
+        <input type="date" id="t-desde" value="${ini.toISOString().slice(0,10)}">
+        <label class="lbl">Qué incluir</label>
+        <select id="t-alcance">
+          <option value="ex">Solo lo que tiene existencia</option>
+          <option value="todo">Todo el catálogo</option>
+        </select>`;
+      const calc=()=>{
+        const desde=$("#t-desde").value;
+        const cubiertas=new Set();
+        (TOMAS||[]).forEach(t=>{
+          if(desde && fechaISO(t.fecha) < desde) return;
+          (t.articulos||[]).forEach(a=>cubiertas.add(a.clave));
+        });
+        const base = $("#t-alcance").value==="ex" ? ITEMS.filter(i=>(i.exist||0)>0) : ITEMS;
+        seleccion=base.filter(i=>!cubiertas.has(i.clave)).map(i=>i.clave);
+        notaExtra=`${cubiertas.size} clave(s) ya cubiertas por tomas desde esa fecha.`;
+        prev();
+      };
+      $("#t-desde").onchange=calc; $("#t-alcance").onchange=calc; calc();
     } else {
       const mu=[...new Set(ITEMS.map(i=>i.u1).filter(Boolean))].sort();
       $("#t-extra").innerHTML=`<label class="lbl">Mueble</label>
